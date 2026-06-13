@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>وكيل تحليل المناقصات — DeepSeek AI</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+
+<!-- ===== LOGIN SCREEN (cosmetic) ===== -->
+<div id="loginScreen" class="login-screen">
+  <div class="login-card">
+    <img src="logo.jpg" class="login-logo" alt="الفكر الرقمي" />
+    <h1 class="login-title">الفكر الرقمي</h1>
+    <p class="login-subtitle">منصة تحليل المناقصات وإعداد العروض الفنية</p>
+    <div class="login-form">
+      <div class="login-field">
+        <label>اسم المستخدم</label>
+        <input type="text" id="loginUser" placeholder="أدخل اسم المستخدم" autocomplete="off" />
+      </div>
+      <div class="login-field">
+        <label>كلمة المرور</label>
+        <input type="password" id="loginPass" placeholder="أدخل كلمة المرور" autocomplete="off" />
+      </div>
+      <button class="login-btn" onclick="doLogin()">تسجيل الدخول</button>
+      <div id="loginError" class="login-error"></div>
+    </div>
+    <div class="login-footer">© 2026 شركة الفكر الرقمي للاتصالات وتقنية المعلومات</div>
+  </div>
+</div>
+
+<!-- ===== TOP NAVIGATION ===== -->
+<header class="top-bar">
+  <div class="top-bar-inner">
+    <div class="brand">
+      <img src="logo.jpg" class="brand-logo" alt="الفكر الرقمي" />
+      <span class="brand-name">الفكر الرقمي</span>
+    </div>
+    <nav class="top-nav">
+      <button class="nav-btn active" data-screen="upload" onclick="switchScreen('upload')">
+        <i>📁</i> رفع الملفات
+      </button>
+      <button class="nav-btn" data-screen="processing" onclick="switchScreen('processing')" id="nav-processing" disabled>
+        <i>⚙️</i> التحليل
+      </button>
+      <button class="nav-btn" data-screen="results" onclick="switchScreen('results')" id="nav-results" disabled>
+        <i>📊</i> النتائج
+      </button>
+    </nav>
+    <div class="top-actions">
+      <button class="btn-icon" onclick="openProductLibrary()" title="مكتبة المنتجات">📦</button>
+      <button class="btn-icon" onclick="toggleSettings()" title="إعدادات API">⚙</button>
+      <button class="btn-icon" onclick="toggleDarkMode()" title="الوضع الليلي" id="darkToggle">🌙</button>
+    </div>
+  </div>
+</header>
+
+<!-- ===== SETTINGS MODAL ===== -->
+<div class="modal-overlay" id="settingsModal" onclick="closeSettingsIfOutside(event)">
+  <div class="modal-box settings-box">
+    <div class="modal-header">
+      <h2>إعدادات DeepSeek API</h2>
+      <button class="modal-close" onclick="toggleSettings()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>مفتاح DeepSeek API</label>
+        <div class="input-with-toggle">
+          <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off" />
+          <button class="toggle-visibility" onclick="toggleKeyVisibility()" title="إظهار/إخفاء">👁</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Base URL</label>
+        <input type="text" id="baseUrl" value="https://api.deepseek.com/v1" />
+      </div>
+      <div class="form-group">
+        <label>النموذج</label>
+        <input type="text" id="modelId" value="deepseek-chat" />
+      </div>
+      <div class="form-group">
+        <label>مفتاح Serper API (للتحقق من الموديلات) — اختياري</label>
+        <div class="input-with-toggle">
+          <input type="password" id="serperKey" placeholder="مفتاح serper.dev للتحقق من وجود الموديلات" autocomplete="off" />
+          <button class="toggle-visibility" onclick="toggleSerperVisibility()" title="إظهار/إخفاء">👁</button>
+        </div>
+        <small style="color:var(--text-muted);font-size:11px">سجّل مجاناً في serper.dev — 2500 بحث مجاني. يتحقق أن الموديل موجود فعلياً.</small>
+      </div>
+      <div class="settings-row">
+        <div class="form-group half">
+          <label>درجة الحرارة</label>
+          <input type="number" id="temperature" value="0.1" step="0.1" min="0" max="2" />
+        </div>
+        <div class="form-group half">
+          <label>Max Tokens</label>
+          <input type="number" id="maxTokens" value="8192" min="512" max="32768" />
+        </div>
+      </div>
+      <div class="settings-actions">
+        <button class="btn-primary" onclick="testConnection()">🔌 اختبار الاتصال</button>
+        <span class="conn-status" id="connStatus"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MAIN LAYOUT ===== -->
+<div class="app-layout">
+
+  <!-- SIDEBAR -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <h3>المشاريع المحفوظة</h3>
+      <div class="sidebar-search">
+        <input type="text" placeholder="بحث في الأرشيف..." id="archiveSearch" oninput="filterArchive()" />
+      </div>
+    </div>
+    <div class="sidebar-list" id="archiveList">
+      <div class="empty-state-small">لا توجد مشاريع محفوظة.<br/>قم بتحليل منافسة جديدة.</div>
+    </div>
+    <div class="sidebar-footer">
+      <button class="btn-outline-sm" onclick="exportArchiveJSON()">📤 تصدير أرشيف JSON</button>
+      <label class="btn-outline-sm" style="cursor:pointer">
+        📥 استيراد أرشيف JSON
+        <input type="file" accept=".json" style="display:none" onchange="importArchiveJSON(event)" />
+      </label>
+    </div>
+  </aside>
+
+  <!-- SCREENS CONTAINER -->
+  <main class="screens-container">
+
+    <!-- ===== SCREEN 1: UPLOAD ===== -->
+    <section class="screen active" id="screen-upload">
+      <div class="screen-header">
+        <h1>رفع ملفات المناقصة</h1>
+        <p class="screen-subtitle">ارفع جميع ملفات PDF الخاصة بالمناقصة وحدد دور كل ملف</p>
+      </div>
+
+      <div class="upload-zone" id="uploadZone"
+           ondragover="event.preventDefault(); this.classList.add('drag-over')"
+           ondragleave="this.classList.remove('drag-over')"
+           ondrop="handleDrop(event)">
+        <div class="upload-icon">📄</div>
+        <p class="upload-main-text">اسحب ملفات PDF وأفلتها هنا</p>
+        <p class="upload-sub-text">أو</p>
+        <label class="btn-primary">
+          استعراض الملفات
+          <input type="file" multiple accept=".pdf" style="display:none" onchange="handleFileSelect(event)" />
+        </label>
+        <p class="upload-hint">يدعم رفع ملفات متعددة — كراسة، جدول كميات، مواصفات، مخططات</p>
+      </div>
+
+      <div class="file-list-section" id="fileListSection" style="display:none">
+        <div class="section-header-row">
+          <h2>الملفات المرفوعة (<span id="fileCount">0</span>)</h2>
+          <button class="btn-ghost-sm" onclick="clearAllFiles()">مسح الكل</button>
+        </div>
+        <div class="file-table-wrapper">
+          <table class="file-table">
+            <thead>
+              <tr>
+                <th>اسم الملف</th>
+                <th>الحجم</th>
+                <th>الدور في المناقصة</th>
+                <th>الحالة</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="fileTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="upload-cta" id="uploadCta" style="display:none">
+        <button class="btn-analyze" onclick="startAnalysis()">
+          <span class="btn-icon-lg">🔍</span>
+          تحليل المناقصة
+        </button>
+        <p class="cta-note">سيتم استخراج نص جميع الملفات وإرسالها لـ DeepSeek AI للتحليل الشامل</p>
+      </div>
+    </section>
+
+    <!-- ===== SCREEN 2: PROCESSING ===== -->
+    <section class="screen" id="screen-processing">
+      <div class="processing-wrapper">
+        <div class="processing-card">
+          <div class="processing-logo">⬡</div>
+          <h2 class="processing-title">جاري تحليل المناقصة</h2>
+          <p class="processing-subtitle" id="processingSubtitle">يرجى الانتظار...</p>
+
+          <div class="steps-list" id="stepsList">
+            <div class="step-item" id="step-1">
+              <div class="step-icon">📄</div>
+              <div class="step-info">
+                <span class="step-label">استخراج الملفات</span>
+                <span class="step-detail" id="step-1-detail">في الانتظار</span>
+              </div>
+              <div class="step-status"></div>
+            </div>
+            <div class="step-item" id="step-2">
+              <div class="step-icon">🔗</div>
+              <div class="step-info">
+                <span class="step-label">ربط البيانات</span>
+                <span class="step-detail" id="step-2-detail">في الانتظار</span>
+              </div>
+              <div class="step-status"></div>
+            </div>
+            <div class="step-item" id="step-3">
+              <div class="step-icon">🤖</div>
+              <div class="step-info">
+                <span class="step-label">تحليل الذكاء الاصطناعي</span>
+                <span class="step-detail" id="step-3-detail">في الانتظار</span>
+              </div>
+              <div class="step-status"></div>
+            </div>
+            <div class="step-item" id="step-4">
+              <div class="step-icon">🎯</div>
+              <div class="step-info">
+                <span class="step-label">مطابقة الموديلات</span>
+                <span class="step-detail" id="step-4-detail">في الانتظار</span>
+              </div>
+              <div class="step-status"></div>
+            </div>
+            <div class="step-item" id="step-5">
+              <div class="step-icon">📊</div>
+              <div class="step-info">
+                <span class="step-label">بناء التقرير</span>
+                <span class="step-detail" id="step-5-detail">في الانتظار</span>
+              </div>
+              <div class="step-status"></div>
+            </div>
+          </div>
+
+          <div class="progress-bar-wrapper">
+            <div class="progress-bar">
+              <div class="progress-fill" id="progressFill" style="width:0%"></div>
+            </div>
+            <span class="progress-pct" id="progressPct">0%</span>
+          </div>
+
+          <div class="processing-log" id="processingLog"></div>
+
+          <button class="btn-cancel" onclick="cancelAnalysis()" id="cancelBtn">إلغاء التحليل</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== SCREEN 3: RESULTS ===== -->
+    <section class="screen" id="screen-results">
+
+      <!-- Results Top Bar -->
+      <div class="results-topbar">
+        <div class="results-title-area">
+          <h1 id="resultProjectName">نتائج التحليل</h1>
+          <span class="results-meta" id="resultsMeta"></span>
+        </div>
+        <div class="results-actions">
+          <button class="btn-action" onclick="exportToExcel()">📊 تصدير Excel</button>
+          <button class="btn-action" onclick="copyJSON()">📋 نسخ JSON</button>
+          <button class="btn-action" onclick="window.print()">🖨 طباعة</button>
+          <button class="btn-action btn-word" onclick="openWordModal()">📄 توليد عرض Word</button>
+          <button class="btn-primary" onclick="saveToArchive()">💾 حفظ في الأرشيف</button>
+        </div>
+      </div>
+
+      <!-- Results Tabs -->
+      <div class="results-tabs">
+        <button class="tab-btn active" onclick="switchTab('summary')">ملخص المناقصة</button>
+        <button class="tab-btn" onclick="switchTab('files')">خريطة الملفات</button>
+        <button class="tab-btn" onclick="switchTab('boq')">البنود والمواصفات</button>
+        <button class="tab-btn" onclick="switchTab('recommendations')">التوصيات (متعدد البراند)</button>
+        <button class="tab-btn" onclick="switchTab('saso')">SASO والمعايير</button>
+        <button class="tab-btn" onclick="switchTab('accessories')">الملحقات والكيابل</button>
+        <button class="tab-btn" onclick="switchTab('questions')">أسئلة للعميل</button>
+        <button class="tab-btn" onclick="switchTab('datasheets')">روابط الداتا شيت</button>
+        <button class="tab-btn" onclick="switchTab('gaps')">النواقص والتناقضات</button>
+        <button class="tab-btn" onclick="switchTab('raw')">الاستجابة الخام</button>
+      </div>
+
+      <!-- Tab Content -->
+      <div class="tab-content">
+
+        <!-- Summary Tab -->
+        <div class="tab-panel active" id="tab-summary">
+          <div class="summary-grid" id="summaryGrid"></div>
+          <div class="summary-section" id="summaryRisks"></div>
+        </div>
+
+        <!-- Files Tab -->
+        <div class="tab-panel" id="tab-files">
+          <div class="file-map" id="fileMap"></div>
+        </div>
+
+        <!-- BOQ Tab -->
+        <div class="tab-panel" id="tab-boq">
+          <div class="table-controls">
+            <input type="text" placeholder="بحث في البنود..." id="boqSearch" oninput="filterBOQ()" class="table-search" />
+            <select id="boqFilter" onchange="filterBOQ()" class="table-select">
+              <option value="">كل البنود</option>
+            </select>
+          </div>
+          <div class="data-table-wrapper" id="boqTableWrapper">
+            <table class="data-table" id="boqTable">
+              <thead>
+                <tr>
+                  <th onclick="sortBOQ('item_number')">رقم البند ↕</th>
+                  <th>الوصف</th>
+                  <th onclick="sortBOQ('quantity')">الكمية ↕</th>
+                  <th>الوحدة</th>
+                  <th>المواصفات الكاملة</th>
+                  <th>المعايير</th>
+                  <th>مستوى الخطر</th>
+                  <th>المصدر</th>
+                </tr>
+              </thead>
+              <tbody id="boqTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Recommendations Tab -->
+        <div class="tab-panel" id="tab-recommendations">
+          <div class="data-table-wrapper">
+            <table class="data-table" id="recTable">
+              <thead>
+                <tr>
+                  <th>رقم البند / مستوى الخطر</th>
+                  <th>الخيار</th>
+                  <th>العلامة التجارية</th>
+                  <th>الموديل / ملاحظات</th>
+                  <th>Part Number</th>
+                  <th>حالة الامتثال</th>
+                  <th>رابط الداتا شيت</th>
+                </tr>
+              </thead>
+              <tbody id="recTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- SASO Tab -->
+        <div class="tab-panel" id="tab-saso">
+          <div id="sasoContainer"></div>
+        </div>
+
+        <!-- Accessories Tab -->
+        <div class="tab-panel" id="tab-accessories">
+          <div id="accessoriesContainer"></div>
+        </div>
+
+        <!-- Client Questions Tab -->
+        <div class="tab-panel" id="tab-questions">
+          <div id="clientQuestionsContainer"></div>
+        </div>
+
+        <!-- Datasheets Tab -->
+        <div class="tab-panel" id="tab-datasheets">
+          <div class="datasheet-header">
+            <p class="ds-info">يتم فحص الروابط بشكل تلقائي في الخلفية</p>
+            <button class="btn-action" onclick="recheckDatasheets()">🔄 إعادة الفحص</button>
+          </div>
+          <div id="datasheetWarning" class="warning-banner" style="display:none">
+            ⚠️ تنبيه: بعض روابط الداتا شيت غير متاحة. راجع الموديلات المعنية قبل التسعير.
+          </div>
+          <div class="data-table-wrapper">
+            <table class="data-table" id="dsTable">
+              <thead>
+                <tr>
+                  <th>العلامة التجارية</th>
+                  <th>الموديل</th>
+                  <th>الرابط</th>
+                  <th>الحالة</th>
+                  <th>آخر فحص</th>
+                </tr>
+              </thead>
+              <tbody id="dsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Gaps Tab -->
+        <div class="tab-panel" id="tab-gaps">
+          <div id="gapsContainer"></div>
+        </div>
+
+        <!-- Raw Tab -->
+        <div class="tab-panel" id="tab-raw">
+          <pre class="raw-response" id="rawResponse"></pre>
+        </div>
+
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- ===== CONFIRM MODAL ===== -->
+<div class="modal-overlay" id="confirmModal" style="display:none">
+  <div class="modal-box small-modal">
+    <div class="modal-header">
+      <h3 id="confirmTitle">تأكيد</h3>
+    </div>
+    <div class="modal-body">
+      <p id="confirmMessage"></p>
+      <div class="confirm-actions">
+        <button class="btn-primary" id="confirmOk" onclick="confirmAction()">تأكيد</button>
+        <button class="btn-ghost" onclick="closeConfirm()">إلغاء</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== TOAST ===== -->
+<div id="toast" class="toast"></div>
+
+<!-- ===== PRODUCT LIBRARY MODAL ===== -->
+<div class="modal-overlay" id="productLibModal" onclick="closeModalIfOutside(event,'productLibModal')">
+  <div class="modal-box" style="width:700px;max-width:96vw">
+    <div class="modal-header">
+      <h2>📦 مكتبة المنتجات</h2>
+      <button class="modal-close" onclick="toggleModal('productLibModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="lib-toolbar">
+        <button class="btn-primary" onclick="showAddProduct()">+ إضافة منتج</button>
+        <input type="text" placeholder="بحث في المكتبة..." id="libSearch" oninput="renderLibrary()" class="table-search" style="flex:1;margin-right:10px" />
+      </div>
+      <div id="addProductForm" style="display:none" class="add-product-form">
+        <div class="form-row-3">
+          <div class="form-group"><label>العلامة التجارية</label><input id="pBrand" placeholder="Cisco" /></div>
+          <div class="form-group"><label>الموديل</label><input id="pModel" placeholder="C9300-48P" /></div>
+          <div class="form-group"><label>Part Number</label><input id="pPartNum" placeholder="C9300-48P-A" /></div>
+        </div>
+        <div class="form-group"><label>المواصفات الرئيسية</label><input id="pSpecs" placeholder="48 Port PoE+, 4x10G uplinks..." /></div>
+        <div class="form-group"><label>رابط الداتاشيت</label><input id="pDatasheet" placeholder="https://..." /></div>
+        <div class="form-group">
+          <label>صورة المنتج</label>
+          <input type="file" id="pImage" accept="image/*" class="file-input-styled" />
+        </div>
+        <div class="form-actions">
+          <button class="btn-primary" onclick="saveProduct()">💾 حفظ المنتج</button>
+          <button class="btn-ghost" onclick="document.getElementById('addProductForm').style.display='none'">إلغاء</button>
+        </div>
+      </div>
+      <div id="libraryList" class="library-grid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== WORD PROPOSAL MODAL ===== -->
+<div class="modal-overlay" id="wordModal" onclick="closeModalIfOutside(event,'wordModal')">
+  <div class="modal-box" style="width:640px;max-width:96vw">
+    <div class="modal-header">
+      <h2>📄 توليد العرض الفني والمالي</h2>
+      <button class="modal-close" onclick="toggleModal('wordModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12px;color:var(--text-muted);margin-bottom:16px">
+        سيتم توليد ملف Word احترافي بشعار شركة الفكر الرقمي وبيانات المناقصة المحللة تلقائياً
+      </p>
+      <div class="settings-row">
+        <div class="form-group half"><label>اسم العميل / الجهة</label><input id="wClient" placeholder="جامعة طيبة" /></div>
+        <div class="form-group half"><label>رقم الكراسة</label><input id="wTenderNum" /></div>
+      </div>
+      <div class="settings-row">
+        <div class="form-group half"><label>موقع المشروع</label><input id="wLocation" placeholder="الرياض" /></div>
+        <div class="form-group half"><label>مدة العقد</label><input id="wDuration" placeholder="3 أشهر" /></div>
+      </div>
+      <div class="form-group"><label>نطاق العمل (اختياري - يُملأ تلقائياً)</label><input id="wScope" /></div>
+      <div class="form-group"><label>اسم مسؤول التواصل</label><input id="wContact" placeholder="عمر شلعان" value="عمر شلعان" /></div>
+
+      <div style="background:var(--accent-dim);border-radius:var(--radius-md);padding:12px;margin:12px 0;font-size:12px;color:var(--accent)">
+        ⚡ سيتم ملء بيانات المناقصة (اسم المشروع، جدول الكميات، الأسعار) تلقائياً من نتائج التحليل
+      </div>
+
+      <div class="form-actions">
+        <button class="btn-primary" onclick="generateWordProposal()" id="generateWordBtn">
+          📄 توليد الملف الآن
+        </button>
+        <button class="btn-ghost" onclick="toggleModal('wordModal')">إلغاء</button>
+      </div>
+      <div id="wordGenStatus" style="margin-top:10px;font-size:12px;color:var(--text-muted)"></div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
